@@ -15,7 +15,7 @@ setup(
     zip_safe=True,
     maintainer='kiing',
     maintainer_email='yakubumichael397@gmail.com',
-    description='TODO: Package description',
+    description='Serial interface for Meshtastic LoRa device',
     license='GPL-3.0',
     extras_require={
         'test': [

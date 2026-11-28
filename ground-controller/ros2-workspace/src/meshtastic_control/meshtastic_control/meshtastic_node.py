@@ -4,10 +4,8 @@ from rclpy.node import Node
 import time
 
 from std_msgs.msg import String
-from std_msgs.msg import Float32
-from rover_interfaces.msg import GlobalPosition
 from rover_interfaces.msg import MeshtasticPacket
-
+from sensor_msgs.msg import BatteryState, Temperature, NavSatFix, NavSatStatus
 
 from serial.tools import list_ports
 
@@ -29,20 +27,25 @@ class MeshtasticNode(Node):
     # python pubsub subscribers --------------------------------
 
     pub.subscribe(self.local_node_connected, "meshtastic.connection.established")
+    pub.subscribe(self.local_node_lost, "meshtastic.connection.lost")
     pub.subscribe(self.text_recv, "meshtastic.receive.text")
 
 
     # initialise telemetry values ------------------------------
   
-    self.coordinates = None
-    self.temperature = None
+    self.coordinates = NavSatFix()
+    self.gps_time = 0
+    self.temperature = Temperature()
+    self.status = 0
+    self.battery_main = BatteryState()
+    self.battery_compute = BatteryState()
 
 
     # initialise Meshtastic node -------------------------------
 
-    self.interface = self.find_meshtastic()		
+    self.find_meshtastic()		
     self.local_node = self.interface.getNode('^local')
-    self.get_logger().debug(f'Current node config:{self.local_node.localConfig}')
+    self.get_logger().debug(f'Current node config:\n{self.local_node.localConfig}\n')
 
 
     # ROS timers  ----------------------------------------------
@@ -70,6 +73,27 @@ class MeshtasticNode(Node):
 
     # ROS subscribers ------------------------------------------
 
+    self.status_subscriber = self.create_subscription(
+      String,
+      "/status",
+      self.update_status,
+      10
+    )
+
+    self.battery_main_subscriber = self.create_subscription(
+      BatteryState,
+      "/battery/main",
+      self.update_battery_main,
+      10
+    )
+
+    self.battery_compute_subscriber = self.create_subscription(
+      BatteryState,
+      "/battery/compute",
+      self.update_battery_compute,
+      10
+    )
+
     self.text_subscriber = self.create_subscription(
       MeshtasticPacket,
       "/mesh/outgoing",
@@ -78,14 +102,14 @@ class MeshtasticNode(Node):
     )
 
     self.gps_subscriber = self.create_subscription(
-      GlobalPosition,
+      NavSatFix,
       "/position",    # use GPS topic for this part
       self.update_gps,
       10
     )
 
     self.temperature_subscriber = self.create_subscription(
-      Float32,
+      Temperature,
       "/temperature",
       self.update_temp,
       10
@@ -101,10 +125,10 @@ class MeshtasticNode(Node):
         if (port.serial_number == self.TARGET_SER):
 
           try:
-            self.interface = meshtastic.serial_interface.SerialInterface()
+            self.interface = meshtastic.serial_interface.SerialInterface(devPath=port.device)
             self.get_logger().info(f"Connected to {port.product} @ {port.device}")
 
-            return self.interface
+            return
 
           except Exception as error:
             self.get_logger().warning(f"Could not open {port.device}: {error}")
@@ -121,6 +145,11 @@ class MeshtasticNode(Node):
   def local_node_connected(self, interface, topic=pub.AUTO_TOPIC):
     pass
 
+  # on connection lost -----------------------------------------
+
+  def local_node_lost(self, interface, topic=pub.AUTO_TOPIC):
+    self.get_logger().warning('Serial connection lost!')
+    self.find_meshtastic()
 
   # on text recieved -------------------------------------------
 
@@ -135,10 +164,10 @@ class MeshtasticNode(Node):
     #msg.snr = packet.get("rx_snr", "unknown")
 
     # set known aliases
-    if msg.sender == '!a1d75c24': msg.sender = 'wayfinderMobile'
-    if msg.channel == '1': msg.channel = 'wayfinder'
+    if str(msg.sender) == '!a1d75c24': msg.sender = 'wayfinderGround'
+    if str(msg.channel) == '1': msg.channel = 'wayfinder'
 
-    print(f"From {msg.sender} on channel {msg.channel}: {msg.text}")
+    self.get_logger().debug(f"From {msg.sender} on channel {msg.channel}: {msg.text}")
 
     self.text_publisher.publish(msg)
 
@@ -148,43 +177,39 @@ class MeshtasticNode(Node):
   # send string text messages ----------------------------------
 
   def send_text(self, msg):
-    packet = self.interface.sendText(text=msg.data, channelIndex=1)
-    self.get_logger().debug(f'Sent this: {msg.data} \nVia this: {packet.channel}')
+    packet = self.interface.sendText(text=msg.text, channelIndex=1)
+    self.get_logger().debug(f'Sent this: {msg.text} \nVia this: {packet.channel}')
 
 
   # send all telemetry ----------------------------------------
 
   def send_telemetry_all(self):
-    if self.coordinates is not None:    # send position
-      self.get_logger().debug(f'Updated location: {self.coordinates.latitude}, {self.coordinates.longitude}, {self.coordinates.altitude}')
-      self.interface.sendPosition(
-        self.coordinates.latitude, 
-        self.coordinates.longitude, 
-        self.coordinates.altitude, 
-        channelIndex=1,
-        hopLimit=3)
+    try:
+      # TODO: add gps staleness check
+      if self.coordinates.status.status == NavSatStatus.STATUS_FIX:    # send position
+        self.get_logger().debug(f'Updated location: {self.coordinates.status}, {self.coordinates.longitude}, {self.coordinates.altitude}')
+        self.interface.sendPosition(
+          self.coordinates.latitude, 
+          self.coordinates.longitude, 
+          int(self.coordinates.altitude), 
+          channelIndex=1,
+          hopLimit=3)
+      else: 
+        self.get_logger().debug("No new GPS data")
+    except Exception as exc:
+      self.get_logger().debug(f'Failed to send position: {exc}')
 
-      self.coordinates = None    # reset for clean data
+    gps_status = 'A' if self.coordinates and self.coordinates.status.status >= NavSatStatus.STATUS_FIX else 'V'  # nmea compliant A/V status
 
-    else: 
-      self.get_logger().debug("No new GPS data available")
-
-
-    if self.temperature is not None:    # send temperature
-      self.get_logger().debug(f'Updated temperature: {self.temperature}')
+    try:
       self.interface.sendText(
-        text=(f'Temperature: {str(self.temperature)}'),  
-        channelIndex=1,
-        hopLimit=3)
-
-      self.temperature = None    # reset for clean data
-
-    else: 
-      self.get_logger().debug("No temperature data available")
-
-    self.interface.sendText(text="Telemetry update!", channelIndex=1)
-
-    self.interface.sendTelemetry(channelIndex=1, hopLimit=3)
+        text=(f'Stat {self.status} | GPS {gps_status} | {self.temperature.temperature:.1f}C | Batt {self.battery_main.voltage:.1f}, {self.battery_compute.voltage:.1f}'),
+        channelIndex=1
+      )
+      self.get_logger().info(f'Sent update:\nStat {self.status} | GPS {self.coordinates.status.status} | {self.temperature.temperature:.1f}C | Batt {self.battery_main.voltage:.1f}, {self.battery_compute.voltage:.1f}')
+    except Exception as exc:
+      self.get_logger().warning(f"Failed to send update: {exc}")
+      
 
     #self.telemetry_publisher.publish(local_metrics)    # TODO: find structure of local_metrics to publish it
 
@@ -192,12 +217,19 @@ class MeshtasticNode(Node):
   # update telemetry from rover values ========================
 
   def update_gps(self, msg):
-    self.coordinates = GlobalPosition()
     self.coordinates = msg
 
   def update_temp(self, msg):
-    self.temperature = Float32()
     self.temperature = msg
+
+  def update_status(self, msg):
+    self.status = msg
+
+  def update_battery_main(self, msg):
+    self.battery_main = msg
+
+  def update_battery_compute(self, msg):
+    self.battery_compute = msg
 
    
 def main():
@@ -215,7 +247,8 @@ def main():
   finally:
     node.interface.close()
     node.destroy_node()
-    rclpy.shutdown()
+    if rclpy.ok():
+      rclpy.shutdown()
 
 
 if __name__ == '__main__':
