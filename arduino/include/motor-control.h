@@ -13,6 +13,7 @@ class Motor {
 			uint8_t enc_a_pin, 
 			uint8_t enc_b_pin, 
 			bool inv_dir = false,
+			uint8_t enable_pin = 1,
 			int counts_per_rev = 1400, 
 			float wheel_diam = 0.08f );
 
@@ -21,8 +22,6 @@ class Motor {
 		void setRPM(int16_t rpm);
 
 		void encoderInterrupt();
-
-		void stop();
 
 		void updateKinematics();
 
@@ -38,6 +37,7 @@ class Motor {
 		uint8_t ENC_A_PIN_;
 		uint8_t ENC_B_PIN_;
 		bool INV_DIR_;
+		uint8_t ENABLE_PIN_;
 
 		float WHEEL_DIAM_;  // diameter in metres
 		float WHEEL_CIRC_; // circumference in metres
@@ -57,12 +57,18 @@ class Motor {
 		
 };
 
+// extern Motor motor3;
+// extern Motor motor2;
 extern Motor motor0;
 extern Motor motor1;
 
+void motorBegin();
 void motorKinematics();
+void motorKill();
 
 void motor0ISR();
 void motor1ISR();
+// void motor2ISR();
+// void motor3ISR();
 
 #endif

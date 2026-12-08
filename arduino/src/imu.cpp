@@ -27,6 +27,10 @@ void Sensor_IMU::begin() {
 	}
 
 	if (lsm6ds_Present_) {lsm6ds_Success_ = lsm6ds.begin_I2C();}
+	if (lsm6ds_Success_) {
+		lsm6ds.setAccelDataRate(LSM6DS_RATE_104_HZ);
+		lsm6ds.setGyroDataRate(LSM6DS_RATE_104_HZ);
+	}
 
 }
 
