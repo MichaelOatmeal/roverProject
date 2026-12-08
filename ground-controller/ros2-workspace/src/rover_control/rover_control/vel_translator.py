@@ -2,9 +2,9 @@ import math
 import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist, TwistStamped
-from rover_interfaces.msg import MotorCommand
+from control_msgs.msg import JointCommand
 
-
+# DO NOT USE - has been integrated into arduino_node, only exists for reference
 class CmdVelToMotors(Node):
 
   def __init__(self):
@@ -21,35 +21,35 @@ class CmdVelToMotors(Node):
     self.timeout = self.get_parameter('timeout').value
     self.stamped = self.get_parameter('stamped').value
 
-    self.vel = self.w = 0.0
-    self.last_cmd = self.get_clock().now()
+    self.cmd_vel_linear = self.cmd_vel_w = 0.0
+    self.last_cmd_vel = self.get_clock().now()
 
     msg_type = TwistStamped if self.stamped else Twist
     
     self.sub = self.create_subscription(
       msg_type, 
       '/cmd_vel', 
-      self.on_cmd, 
+      self.on_cmd_vel, 
       10)
     
-    self.pub = self.create_publisher(
-      MotorCommand, 
+    self.motor_pub = self.create_publisher(
+      JointCommand, 
       '/cmd_motors', 
       10)
     
     self.timer = self.create_timer(
       0.05,  # 20Hz
-      self.tick)
+      self.cmd_vel_tick)
 
-  def on_cmd(self, msg):
+  def on_cmd_vel(self, msg):
     twist = msg.twist if self.stamped else msg
-    self.vel = twist.linear.x
-    self.w = twist.angular.z
-    self.last_cmd = self.get_clock().now()
+    self.cmd_vel_linear = twist.linear.x
+    self.cmd_vel_w = twist.angular.z
+    self.last_cmd_vel = self.get_clock().now()
 
-  def tick(self):
-    age = (self.get_clock().now() - self.last_cmd).nanoseconds * 1e-9
-    vel, w = (self.vel, self.w) if age < self.timeout else (0.0, 0.0)
+  def cmd_vel_tick(self):
+    cmd_vel_age = (self.get_clock().now() - self.last_cmd_vel).nanoseconds * 1e-9
+    vel, w = (self.cmd_vel_linear, self.cmd_vel_w) if cmd_vel_age < self.timeout else (0.0, 0.0)
 
     vel_l = vel - w * self.width / 2.0
     vel_r = vel + w * self.width / 2.0
@@ -64,15 +64,16 @@ class CmdVelToMotors(Node):
       rpm_l = rpm_l * self.max_rpm / peak 
       rpm_r = rpm_r * self.max_rpm / peak
 
-    out = MotorCommand()
-    out.motor0 = int(round(rpm_l))
-    out.motor1 = int(round(rpm_r))
-    self.pub.publish(out)
+    cmd_motors = JointCommand()
+    cmd_motors.joint_names = ['motor0', 'motor1']
+    cmd_motors.values = [int(round(rpm_l)), int(round(rpm_r))]
+    self.motor_pub.publish(cmd_motors)
 
   def kill(self):
-    out = MotorCommand()
-    out.motor0 = out.motor1 = 0
-    self.pub.publish(out)      
+    cmd_motors = JointCommand()
+    cmd_motors.joint_names = ['motor0', 'motor1']
+    cmd_motors.values = [0, 0]
+    self.motor_pub.publish(cmd_motors)
 
 
 def main():
@@ -83,6 +84,7 @@ def main():
   try:
     rclpy.spin(node)
   except KeyboardInterrupt:
+    node.kill()
     pass
   finally:
     node.destroy_node()

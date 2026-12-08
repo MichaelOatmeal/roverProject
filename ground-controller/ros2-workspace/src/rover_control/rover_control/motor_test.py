@@ -1,16 +1,16 @@
 import rclpy
 from rclpy.node import Node
 
-from rover_interfaces.msg import MotorCommand
+from control_msgs.msg import JointCommand
 
-
+# Deprecated but can still be used
 class MotorTest(Node):
 
   def __init__(self):
     super().__init__("motor_test")
 
     self.publisher = self.create_publisher(
-      MotorCommand,
+      JointCommand,
       "/cmd_motors",
       10
     )
@@ -21,15 +21,27 @@ class MotorTest(Node):
     )
 
   def publish_command(self):
-    msg = MotorCommand()
+    msg = JointCommand()
 
-    msg.motor0 = 128
-    msg.motor1 = 128
+    msg.joint_names = ['motor0', 'motor1']
+    msg.values = [128, 128]
 
     self.publisher.publish(msg)
 
     self.get_logger().info(
-      f"Motor command: L={msg.motor0}, R={msg.motor1}"
+      f"Motors: {msg.values}"
+    )
+    
+  def kill(self):
+    msg = JointCommand()
+
+    msg.joint_names = ['motor0', 'motor1']
+    msg.values = [0, 0]
+
+    self.publisher.publish(msg)
+
+    self.get_logger().info(
+      f"Motors: {msg.values}"
     )
 
 
@@ -40,9 +52,12 @@ def main():
 
   try:
     rclpy.spin(node)
+  except KeyboardInterrupt:
+    node.kill()
   finally:
     node.destroy_node()
-    rclpy.shutdown()
+    if rclpy.ok():
+      rclpy.shutdown()
 
 
 if __name__ == "__main__":
