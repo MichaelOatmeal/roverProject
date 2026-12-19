@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>meshtastic_control</name>
+  <version>0.0.0</version>
+  <description>Serial interface for Meshtastic LoRa device</description>
+  <maintainer email="yakubumichael397@gmail.com">kiing</maintainer>
+  <license>GPL-3.0-only</license>
+
+  <depend>rclpy</depend>
+  <depend>std_msgs</depend>
+  <depend>rover_interfaces</depend>
+
+	<exec_depend>camera_ros</exec_depend>
+	<exec_depend>robot_localization</exec_depend>
+	<exec_depend>nav2_bringup</exec_depend>
+	<exec_depend>slam_toolbox</exec_depend>
+	<exec_depend>teleop_twist_keyboard</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

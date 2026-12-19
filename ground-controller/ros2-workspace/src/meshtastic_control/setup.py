@@ -2,7 +2,7 @@ import os
 from glob import glob
 from setuptools import find_packages, setup
 
-package_name = 'rover_control'
+package_name = 'meshtastic_control'
 
 setup(
     name=package_name,
@@ -17,9 +17,9 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='wayfinder',
-    maintainer_email='78619127+MichaelOatmeal@users.noreply.github.com',
-    description='TODO: Package description',
+    maintainer='kiing',
+    maintainer_email='yakubumichael397@gmail.com',
+    description='Serial interface for Meshtastic LoRa device',
     license='GPL-3.0',
     extras_require={
         'test': [
@@ -28,10 +28,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
-             'arduino_node = rover_control.arduino_node:main',
-    	     'motor_test = rover_control.motor_test:main',
-             'manual_node = rover_control.manual_node:main',
-             'vel_translator = rover_control.vel_translator:main'
+						'meshtastic_node = meshtastic_control.meshtastic_node:main',
         ],
     },
 )

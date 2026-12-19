@@ -17,7 +17,7 @@ def generate_launch_description():
   use_sim_time = False
 
   arduino_node = Node(
-    package='rover_control',
+    package='mcu_control',
     executable='arduino_node',
     name='arduino_node',
     output='screen',

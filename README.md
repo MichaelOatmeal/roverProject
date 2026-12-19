@@ -1,6 +1,6 @@
 [//]: # (This is a comment format of Markdown files!)
 
-![ROS2](https://img.shields.io/badge/ROS2-Humble-blue)
+![ROS2](https://img.shields.io/badge/ROS2-Jazzy-blue)
 ![License](https://img.shields.io/badge/License-GPLv3.0-green)
 ![Platform](https://img.shields.io/badge/Platform-Linux-orange)
 
@@ -15,10 +15,10 @@ The target design architecture: RPi 5 (ROS2, autonomous nav and mapping), ESP32 
 **Focus**: Pi4 + ROS2 Simulation, assembling 4 wheel design 
 
  - [X] Set up ROS2 simulation
- - [] Assemble V1 chassis
+ - [X] Assemble V1 chassis
  - [] Test cameras - OpenCV?
  - [] Look for new SBC
- - [] Design V1 body panels in Onshape
+ - [X] Design V1 body panels in Onshape
 
 
 ## License
@@ -34,11 +34,11 @@ See [LICENSE](/LICENSE) for more details.
 
 **[Ground Controller](/ground-controller)**  
 		├> [ROS2](/ground-controller/ros2-workspace)  
-    └> [Python](/ground-controller/python) (via PyGame & PySerial)
+    └> [Python](/ground-controller/python) (w/ venv)
 
 **[Docs](/_docs)**  
     ├> [Assets](/_docs/assets)  
-    ├> [Subversion Info](/_docs/versioning) 
+    ├> [Subversion Info](/_docs/versioning)  
     ├> [Electronics](/_docs/electronics)  
     └> [Hardware](/_docs/hardware)  
 
