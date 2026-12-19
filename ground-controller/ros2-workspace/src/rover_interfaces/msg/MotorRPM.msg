@@ -1,2 +1,4 @@
-int16 motor0
-int16 motor1
+float32 motor0
+float32 motor1
+float32 motor2
+float32 motor3

@@ -5,7 +5,7 @@ from rclpy.node import Node
 
 from rover_interfaces.msg import MotorCommand
 
-
+# DO NOT USE - superseded by teleoptwistkeyboard, only exists for reference
 class KeyboardNode(Node):
 
   def __init__(self):

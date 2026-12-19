@@ -1,8 +1,8 @@
 /* TODO:
-- add crc8 and COBS
+- add COBS
 
 Packet Structure:
-	current - header, id, data1, data2, data3, data4
+	current - header, id, data1, data2, ..., data16, crc8, terminator
 	target - id, data1, data2, ..., dataX, flags, crc8, cobs terminator
 
 Packet parser breakdown:
@@ -48,6 +48,9 @@ bool packetRcvReady = false;
 bool packetStrReady = false;
 bool packetSndReady = false;
 
+uint32_t lastHeartbeatIn = 0;
+uint32_t heartbeatInterval = 500;
+
 uint8_t lastSequence = 0;
 bool haveSequence = false;
 uint8_t outgoingSequence = 0;
@@ -59,7 +62,7 @@ bool serialInit() {
 
 // handlers defined in serial-control.h
 
-uint8_t crc8(const uint8_t* data, size_t len) {
+uint8_t crc8(const uint8_t* data, size_t len) {  // check packages arrive intact before using
 	uint8_t crc = 0x00;
 
 	while (len--)	{
@@ -182,12 +185,14 @@ void incomingDispatch() {  // assigns meaning to packets
 // incoming handlers
 
 void handler_HEARTBEAT() {
+	uint32_t now = millis();
+	lastHeartbeatIn = now;
 
-	Packet_t response{};
+	Packet_t packet{};
 
-	response.fields.id = HBEAT;
+	packet.fields.id = HBEAT;
 
-	outgoingWrite(response);
+	outgoingWrite(packet);
 }
 
 void handler_EMG(Emg_t cmd) {
@@ -198,11 +203,8 @@ void handler_EMG(Emg_t cmd) {
 }
 
 void handler_MOT_IN(MotIn_t cmd) {
-	if (cmd.rpm0 == 0) {motor0.stop();}  // full brake when 0
-	else {motor0.setRPM(cmd.rpm0);}
-
-	if (cmd.rpm1 == 0) {motor1.stop();}  // full brake when 0
-	else {motor1.setRPM(cmd.rpm1);}
+	motor0.setRPM(cmd.rpm0);
+	motor1.setRPM(cmd.rpm1);
 };
 
 void handler_ERR(Error_t cmd) {

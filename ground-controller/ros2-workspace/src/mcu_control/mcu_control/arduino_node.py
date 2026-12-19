@@ -5,20 +5,86 @@ import struct
 import serial
 import serial.tools.list_ports
 
+import math
+
 import rclpy
 from rclpy.node import Node
 
-from geometry_msgs.msg import Vector3
+from geometry_msgs.msg import Vector3, TwistStamped, Twist
 from std_msgs.msg import Float32
-
-from rover_interfaces.msg import MotorCommand
-from rover_interfaces.msg import MotorRPM
+from sensor_msgs.msg import Imu, MagneticField, Temperature, JointState
+from control_msgs.msg import JointCommand
+from nav_msgs.msg import Odometry
 
 
 class ArduinoNode(Node):
 
   def __init__(self):
     super().__init__("arduino_node")
+    self.declare_parameter('wheel_radius', 0.05)
+    self.declare_parameter('track_width', 0.23)
+    self.declare_parameter('max_rpm', 251.0)
+    self.declare_parameter('cmd_vel_timeout', 0.5)  # timeout until
+    self.declare_parameter('stamped', True)  # false on Humble
+
+    self.radius = self.get_parameter('wheel_radius').value
+    self.width = self.get_parameter('track_width').value
+    self.max_rpm = self.get_parameter('max_rpm').value
+    self.stamped = self.get_parameter('stamped').value
+    self.timeout = self.get_parameter('cmd_vel_timeout').value
+
+    self.last = self.last_cmd_vel = self.get_clock().now()
+    self.cmd_vel_linear = self.cmd_vel_w = 0.0  # values from incoming /cmd_vel
+
+    self.x = self.y = self.th = 0.0
+    self.v = self.w = 0.0
+    self.qz, self.qw = 0.0, 1.0
+
+    self.sx = 0.0
+    self.sx_1 = 0.0
+    
+
+    # standard msgs   ------------------------------
+    
+    # motor msg
+    self.motor_rpm = JointState()
+    self.motor_rpm.header.stamp = self.get_clock().now().to_msg()
+    self.motor_rpm.name = ['motor0', 'motor1']
+
+    # imu msg
+    self.imu = Imu()
+    self.imu.header.frame_id = 'imu_link'
+    self.imu.orientation_covariance[0] = -1.0
+    
+    for i in (0, 4, 8):  # temporary values until i figure out how the hell to write a covariance matrix
+      self.imu.linear_acceleration_covariance[i] = 0.05
+      self.imu.angular_velocity_covariance[i] = 0.001
+
+    # magnetometer msg
+    self.mag = MagneticField()
+    self.mag.header.frame_id = 'imu_link'
+
+    # temperature msg
+    self.temp = Temperature()
+    self.temp.header.frame_id = 'imu_link'
+    self.temp.variance = 3.0  # imu die temp
+
+    # odometry msg
+    self.odom = Odometry()
+    self.odom.header.frame_id = 'odom'
+    self.odom.child_frame_id = 'base_link'
+    self.odom.pose.covariance[0] = 0.01
+    self.odom.pose.covariance[7] = 0.01
+    self.odom.pose.covariance[35] = 0.05
+    self.odom.twist.covariance[0] = 0.01
+    self.odom.twist.covariance[7] = 1e3  # vy not measurable
+    self.odom.twist.covariance[35] = 0.05
+    
+    self.accel_data = Vector3()
+    self.mag_data = Vector3()
+    self.gyro_data = Vector3()
+    self.temp_data = Float32()
+
 
     self.get_logger().info("Starting Arduino node")
 
@@ -44,52 +110,94 @@ class ArduinoNode(Node):
 
     # ROS publishers    ------------------------------
 
+    ''' don't publish raw data
     self.motor_rpm_publisher = self.create_publisher(
       MotorRPM,					# custom MotorRPM format
       "/motor_rpm",			# topic name
       10								# message backlog size
     )
 
-    self.accel_publisher = self.create_publisher(
+    self.accel_raw_publisher = self.create_publisher(
       Vector3,
-      "/imu/accel",			# topic name
+      "/raw/accel",			# topic name
       10								# message backlog size
     )
 
-    self.gyro_publisher = self.create_publisher(
+    self.gyro_raw_publisher = self.create_publisher(
       Vector3,
-      "/imu/gyro",			# topic name
+      "/raw/gyro",			# topic name
+      10								# message backlog size
+    )
+
+    self.mag_raw_publisher = self.create_publisher(
+      Vector3,
+      "/raw/mag",				# topic name
+      10								# message backlog size
+    )
+
+    self.temperature_raw_publisher = self.create_publisher(
+      Float32,
+      "/raw/temperature",   # topic name
+      10								# message backlog size
+    )
+    '''
+
+    self.imu_publisher = self.create_publisher(
+      Imu,
+      "/imu/data",		        # topic name
       10								# message backlog size
     )
 
     self.mag_publisher = self.create_publisher(
-      Vector3,
-      "/imu/mag",				# topic name
+      MagneticField,
+      "/imu/mag",		        # topic name
       10								# message backlog size
     )
-
+  
     self.temperature_publisher = self.create_publisher(
-      Float32,
+      Temperature,
       "/temperature",		# topic name
       10								# message backlog size
     )
 
+    self.odom_pub = self.create_publisher(
+      Odometry, 
+      '/wheel/odom', 
+      10
+    )
+
+    self.motor_pub = self.create_publisher(  # only used to analyse what's actually being sent to motors
+      JointCommand, 
+      '/cmd_motors', 
+      10)
 
     # ROS subscribers    ------------------------------
 
     self.motor_subscription = self.create_subscription(
-      MotorCommand,
+      JointCommand,
       "/cmd_motors",
       self.motor_command_callback,		# function to run when when topic updated
       10
     )
 
+    cmd_vel_type = TwistStamped if self.stamped else Twist
+    self.sub = self.create_subscription(
+      cmd_vel_type, 
+      '/cmd_vel', 
+      self.on_cmd_vel, 
+      10)
+
 
     # timers (clocks)    ------------------------------
 
     self.serial_timer = self.create_timer(
-      0.001,									# 1000Hz clock
+      0.004,									# 250Hz clock
       self.serial_update			# function to run every tick
+    )
+
+    self.cmd_vel_timer = self.create_timer(
+      0.02,                   # 50Hz clock
+      self.cmd_vel_tick,      # function to run every tick
     )
 
     self.heartbeat_timer = self.create_timer(
@@ -100,10 +208,43 @@ class ArduinoNode(Node):
     self.get_logger().info("Arduino node started")
 
 
+  # incoming ros2 motor command =======================
 
-  # serial discovery    ================================
+  def on_cmd_vel(self, msg):
+    twist = msg.twist if self.stamped else msg
+    self.cmd_vel_linear = twist.linear.x
+    self.cmd_vel_w = twist.angular.z
+    self.last_cmd_vel = self.get_clock().now()
 
-  def find_arduino(self):
+
+  # convert Twist[Stamped] into MotorCommand ==========
+
+  def cmd_vel_tick(self):
+    cmd_vel_age = (self.get_clock().now() - self.last_cmd_vel).nanoseconds * 1e-9
+    vel, w = (self.cmd_vel_linear, self.cmd_vel_w) if cmd_vel_age < self.timeout else (0.0, 0.0)
+
+    vel_l = vel - w * self.width / 2.0
+    vel_r = vel + w * self.width / 2.0
+    conversion = 60.0 / (2.0 * math.pi * self.radius)  # m/s -> RPM
+    
+    rpm_l = vel_l * conversion 
+    rpm_r = vel_r * conversion
+
+    peak = max(abs(rpm_l), abs(rpm_r))
+    
+    if peak > self.max_rpm:
+      rpm_l = rpm_l * self.max_rpm / peak 
+      rpm_r = rpm_r * self.max_rpm / peak
+
+    cmd_motors = JointCommand()
+    cmd_motors.joint_names = ['motor0', 'motor1']
+    cmd_motors.values = [int(round(rpm_l)), int(round(rpm_r))]
+    self.motor_pub.publish(cmd_motors)
+
+
+  # serial discovery    ===============================
+
+  def find_arduino(self) -> serial.Serial:
 
     while rclpy.ok():		# if running
 
@@ -135,6 +276,7 @@ class ArduinoNode(Node):
             connection.reset_input_buffer()
             connection.reset_output_buffer()
 
+            #assert connection is not None
             return connection
 
           except serial.SerialException as error:
@@ -143,6 +285,8 @@ class ArduinoNode(Node):
       self.get_logger().warning("No Arduino found. Retrying in 2 seconds...")
 
       time.sleep(2)
+
+    raise RuntimeError("Shutdown was called before Arduino was found")
 
 
   # CRC    ============================================
@@ -223,17 +367,15 @@ class ArduinoNode(Node):
 
   # ROS /cmd_motors callback    ======================
 
-  def motor_command_callback(self, msg):
+  def motor_command_callback(self, msg : JointCommand):
 
-    self.get_logger().debug(
-      f"Motor command: "
-      f"M0={msg.motor0}, M1={msg.motor1}")
+    self.get_logger().debug(f"Motor command: M0={msg.values[0]}, M1={msg.values[1]}")
 
     packet = self.make_motor_packet(
-      msg.motor0,
-      msg.motor1)
+      msg.values[0],
+      msg.values[1])
 
-    self.get_logger().info(packet.hex())
+    self.get_logger().debug(packet.hex())
 
     self.serial_queue.put_nowait(packet)
 
@@ -332,11 +474,11 @@ class ArduinoNode(Node):
   def incoming_parse(self, packet):
 
     if len(packet) != 19:
+      self.get_logger().debug('Incoming packet malformed')
       return
 
-
     if not self.validate_packet_crc(packet):
-      self.get_logger().warning("Received packet with invalid CRC")
+      self.get_logger().debug('Received packet with invalid CRC')
       return
 
     packet_id = packet[0]
@@ -350,78 +492,66 @@ class ArduinoNode(Node):
         "<hh",
         packet[2:6])
 
-      msg = MotorRPM()
+      self.motor_rpm.velocity = [float(motor0), float(motor1)]
 
-      msg.motor0 = motor0
-      msg.motor1 = motor1
+      self.publish_odom()
 
-      self.motor_rpm_publisher.publish(msg)
+      #self.motor_rpm_publisher.publish(msg)
 
 
     # ACCEL    ----------------------------------------
     
     elif packet_id == 0x20:
 
-      x, y, z = struct.unpack(
+      self.accel_data.x, self.accel_data.y, self.accel_data.z = struct.unpack(
         "<fff",
         packet[2:14])
 
-      msg = Vector3()
-
-      msg.x = x
-      msg.y = y
-      msg.z = z
-
-      self.accel_publisher.publish(msg)
+      #self.accel_raw_publisher.publish(self.accel_msg)
 
    
     # MAG    -------------------------------------------
 
     elif packet_id == 0x21:
 
-      x, y, z = struct.unpack(
+      self.mag_data.x, self.mag_data.y, self.mag_data.z = struct.unpack(
         "<fff",
         packet[2:14])
 
-      msg = Vector3()
+      # convert from uT to T
+      self.mag_data.x *= 1e6
+      self.mag_data.y *= 1e6
+      self.mag_data.z *= 1e6
 
-      msg.x = x
-      msg.y = y
-      msg.z = z
+      #self.mag_raw_publisher.publish(self.mag_msg)
 
-      self.mag_publisher.publish(msg)
+      self.publish_mag()
 
 
     # GYRO    -----------------------------------------
 
     elif packet_id == 0x22:
 
-      x, y, z = struct.unpack(
+      self.gyro_data.x, self.gyro_data.y, self.gyro_data.z = struct.unpack(
         "<fff",
         packet[2:14])
 
-      msg = Vector3()
+      #self.gyro_raw_publisher.publish(gyro_msg)
 
-      msg.x = x
-      msg.y = y
-      msg.z = z
-
-      self.gyro_publisher.publish(msg)
+      self.publish_imu()    # update all values on gyro update (gyro is most often)
 
 
     # TEMP    -----------------------------------------
 
     elif packet_id == 0x31:
 
-      temperature = struct.unpack(
+      self.temp_data.data = struct.unpack(
         "<3sf",
         packet[2:9])[1]
 
-      msg = Float32()
+      #self.temperature_raw_publisher.publish(self.temp_msg)
 
-      msg.data = temperature
-
-      self.temperature_publisher.publish(msg)
+      self.publish_temp()
 
 
     # HEARTBEAT    ------------------------------------
@@ -450,6 +580,63 @@ class ArduinoNode(Node):
     else:
 
       self.get_logger().debug(f"Unknown packet ID: 0x{packet_id:02X}")
+
+
+  # convert to conventional ros2 msgs    ===============
+
+  def publish_imu(self):
+    now = self.get_clock().now().to_msg()
+
+    self.imu.header.stamp = now
+    self.imu.linear_acceleration = self.accel_data
+    self.imu.angular_velocity = self.gyro_data
+    self.imu_publisher.publish(self.imu)
+
+
+  def publish_mag(self):
+    now = self.get_clock().now().to_msg()
+
+    self.mag.header.stamp = now
+    self.mag.magnetic_field = self.mag_data
+    self.mag_publisher.publish(self.mag)
+
+
+  def publish_temp(self):
+    now = self.get_clock().now().to_msg()
+
+    self.temp.header.stamp = now
+    self.temp.temperature = self.temp_data.data
+    self.temperature_publisher.publish(self.temp)
+
+
+  def publish_odom(self):
+    now = self.get_clock().now()
+    dt = (now - self.last).nanoseconds * 1e-9
+    self.last = now
+    if dt <= 0.0 or dt > 1.0:  # skip the first or stale interval
+      return
+
+    k = 2.0 * math.pi / 60.0 * self.radius  # RPM -> m/s
+    vl = k * self.motor_rpm.velocity[0]
+    vr = k * self.motor_rpm.velocity[1]
+
+    self.v = (vr + vl) / 2.0
+    self.w = (vr - vl) / self.width
+
+    th_mid = self.th + self.w * dt / 2.0  # midpoint integration
+    self.x += self.v * math.cos(th_mid) * dt
+    self.y += self.v * math.sin(th_mid) * dt
+    self.th = math.atan2(math.sin(self.th + self.w * dt), math.cos(self.th + self.w * dt))  # keep in [-pi, pi]
+    self.qz, self.qw = math.sin(self.th / 2.0), math.cos(self.th / 2.0)
+
+    self.odom.header.stamp = now.to_msg()
+    self.odom.pose.pose.position.x = self.x
+    self.odom.pose.pose.position.y = self.y
+    self.odom.pose.pose.orientation.z = self.qz
+    self.odom.pose.pose.orientation.w = self.qw
+    self.odom.twist.twist.linear.x = self.v
+    self.odom.twist.twist.angular.z = self.w
+    self.odom_pub.publish(self.odom)
 
 
   # =====================================================
@@ -504,12 +691,16 @@ def main():
     rclpy.spin(node)
 
   except KeyboardInterrupt:
+    node.get_logger().warning('Shutdown called, killing motors...')
     pass
 
   finally:
-    node.close()
+    if node.serial_port is not None:
+      node.close()
+      
     node.destroy_node()
-    rclpy.shutdown()
+    if rclpy.ok():
+      rclpy.shutdown()
 
 
 if __name__ == "__main__":

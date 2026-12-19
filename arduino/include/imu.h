@@ -4,6 +4,7 @@
 #include <Adafruit_LIS3MDL.h>
 #include <Adafruit_LSM6DSOX.h>
 
+// Class for interfacing with IMU using I2C
 class Sensor_IMU {
 	public:
 		Sensor_IMU(
@@ -33,8 +34,6 @@ class Sensor_IMU {
 
 		Adafruit_LSM6DSOX lsm6ds;
 		Adafruit_LIS3MDL lis3mdl;
-
-		const uint8_t CALC_RATE_MS_ = 100;  // 10 Hz
 };
 
 extern Sensor_IMU imu;
