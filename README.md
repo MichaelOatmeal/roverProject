@@ -9,7 +9,7 @@
 ## What it is
 Project Wayfinder is planned to be a large (roughly 0.5x0.4x0.4m) autonomous rover vehicle, designed for 3D mapping and autonomous navigation via SLAM and computer vision algorithms. Designed from the ground up, the aim is to do much as possible via ground up implementation from first principles, while learning essential frameworks such as ROS2. 
 
-The target design architecture: RPi 5 (ROS2, autonomous nav and mapping), ESP32 (web interface and comms relay), Teensy 4.1 (microROS, real-time control)
+The target design architecture: RPi 5 (ROS2, autonomous nav and mapping), ESP32 (independent comms relay), Teensy 4.1 (microROS, real-time control)
 
 ## Status
 **Focus**: Pi4 + ROS2 Simulation, assembling 4 wheel design 
@@ -22,7 +22,7 @@ The target design architecture: RPi 5 (ROS2, autonomous nav and mapping), ESP32 
 
 
 ## License
-The aim of the project is to be as open as possible, none of it is being commercialised so there's no reason to hide source code.  
+An aim of the project is to be as open as possible, none of it is being commercialised so there's no reason to hide source code.  
 See [LICENSE](/LICENSE) for more details.  
 
 ## File Index
@@ -115,7 +115,7 @@ sudo apt install python3-venv
 Navigate to [ground-controller/python](/ground-controller/python/) and create a venv
 ```
 cd ~/roverProject/ground-controller/python
-python3 -m venv .venv
+python3 -m venv --system-site-packages .venv
 ```
 
 Enter the virtual environment and install the required modules

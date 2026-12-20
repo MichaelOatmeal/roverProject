@@ -5,7 +5,7 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-  pkg_share = os.path.join(get_package_share_directory('rover_control'))
+  pkg_share = os.path.join(get_package_share_directory('mcu_control'))
   camera_rgb_params = os.path.join(pkg_share, 'config', 'camera.yaml')
   use_sim_time = False
 

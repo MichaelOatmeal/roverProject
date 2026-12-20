@@ -7,7 +7,7 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-  pkg_share = os.path.join(get_package_share_directory('rover_control'))
+  pkg_share = os.path.join(get_package_share_directory('mcu_control'))
   default_model_path = os.path.join(pkg_share, 'models', 'robot.urdf')
 
   with open(default_model_path, 'r') as infp:
@@ -21,14 +21,24 @@ def generate_launch_description():
     executable='arduino_node',
     name='arduino_node',
     output='screen',
-    parameters=[{'use_sim_time': use_sim_time}, {'stamped': stamped}])
+    parameters=[{'use_sim_time': use_sim_time}, {'stamped': stamped}]
+  )
+
+  meshtastic_node = Node(
+    package='meshtastic_control',
+    executable='meshtastic_node',
+    name='meshtastic_node',
+    output='screen',
+    parameters=[{'use_sim_time': use_sim_time}]
+	)
 
   ekf = Node(
     package='robot_localization',
     executable='ekf_node',
     name='ekf_filter_node',
     output='screen',
-    parameters=[os.path.join(pkg_share, 'ekf_params.yaml'), {'use_sim_time': use_sim_time}])
+    parameters=[os.path.join(pkg_share, 'ekf.yaml'), {'use_sim_time': use_sim_time}]
+  )
 
   robot_state_publisher_node = Node(
     package='robot_state_publisher',
@@ -49,6 +59,7 @@ def generate_launch_description():
   return LaunchDescription([
     DeclareLaunchArgument('stamped', default_value='true'),
     arduino_node,
+    meshtastic_node,
     ekf,
     robot_state_publisher_node,
     joint_state_publisher,
